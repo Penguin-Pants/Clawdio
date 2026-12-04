@@ -1,0 +1,33 @@
+name: Codex gate
+# pull_request_target runs this workflow and scripts/codex-gate.sh from the base branch, so a PR
+# cannot change the gate it is judged by. Never check out or run the PR head in this workflow.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+concurrency:
+  group: codex-ok-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Required check. Passes when Codex reviewed the head commit, has no unresolved
+  # findings and gave a thumbs-up. Waits up to one hour, then fails (see scripts/codex-gate.sh).
+  codex-ok:
+    # A draft PR cannot merge, and Codex does not review drafts. ready_for_review reruns this job.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      # Default ref for pull_request_target is the base branch: trusted code only.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/codex-gate.test.sh
+      - run: bash scripts/codex-gate.sh run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
