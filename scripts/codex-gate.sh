@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Gate for the required check `codex-ok`. Passes when Codex reviewed the head commit,
 # left no unresolved findings and gave a thumbs-up newer than that commit.
+# Codex reviews opened PRs and new commits by itself, so this script only reads.
 #   codex-gate.sh decide COMMENTS.json REACTIONS.json HEAD_SHA HEAD_DATE
-#   codex-gate.sh run          (needs GH_TOKEN, REPO, PR, HEAD_SHA, ACTION)
+#   codex-gate.sh run          (needs GH_TOKEN, REPO, PR, HEAD_SHA)
 set -euo pipefail
 
 BOT='chatgpt-codex-connector[bot]'
@@ -34,11 +35,6 @@ run() {
   local tmp deadline result head_date
   tmp=$(mktemp -d)
   head_date=$(gh api "repos/$REPO/commits/$HEAD_SHA" --jq .commit.committer.date)
-  case "$ACTION" in
-    opened | ready_for_review) ;; # Codex reviews these by itself.
-    *) gh api -X POST "repos/$REPO/issues/$PR/comments" -f body='@codex review' >/dev/null \
-         || echo "::warning::Could not post '@codex review'. Comment it by hand." ;;
-  esac
   deadline=$((SECONDS + TIMEOUT_SECONDS))
   while :; do
     gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" | jq -s 'add // []' >"$tmp/comments.json"

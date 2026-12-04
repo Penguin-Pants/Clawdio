@@ -6,7 +6,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-  issues: write
+  pull-requests: read
+  issues: read
 concurrency:
   group: codex-ok-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -30,4 +31,3 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          ACTION: ${{ github.event.action }}
