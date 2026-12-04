@@ -29,4 +29,17 @@ describe("GridShell (PF-3, P30)", () => {
     act(() => useUiStore.getState().setArranging(false));
     expect(renders.count).toBe(before);
   });
+
+  // WebKit paints the 50,000-row Songs table again when the dragged widget dims or the preview
+  // covers it, unless the widget has a layer of its own (PF-3).
+  it("gives each widget its own layer in Arrange mode only", () => {
+    const { container } = render(<GridShell />);
+    const items = () => [...container.querySelectorAll<HTMLElement>("[data-grid-item]")];
+    expect(items().length).toBeGreaterThan(0);
+    expect(items().every((item) => !item.classList.contains("will-change-transform"))).toBe(true);
+    act(() => useUiStore.getState().setArranging(true));
+    expect(items().every((item) => item.classList.contains("will-change-transform"))).toBe(true);
+    act(() => useUiStore.getState().setArranging(false));
+    expect(items().every((item) => !item.classList.contains("will-change-transform"))).toBe(true);
+  });
 });
