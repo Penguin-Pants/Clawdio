@@ -191,6 +191,9 @@ const GridItem = memo(function GridItem({
       onFocusCapture={() => activateWidget(id)}
       className={cn(
         "relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-bg-surface text-text-primary",
+        // A layer of its own in Arrange mode: dimming the dragged widget and the preview over it
+        // composite the Songs table again, they do not paint its rows again (PF-3, WebKit).
+        arranging && "will-change-transform",
         dragging && "opacity-60",
       )}
     >
