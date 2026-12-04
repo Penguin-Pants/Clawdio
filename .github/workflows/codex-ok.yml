@@ -1,0 +1,30 @@
+name: Codex gate
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: codex-ok-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Required check. Passes when Codex reviewed the head commit, has no unresolved
+  # findings and gave a thumbs-up. Waits up to one hour, then fails (see scripts/codex-gate.sh).
+  codex-ok:
+    # A draft PR cannot merge, and Codex does not review drafts. ready_for_review reruns this job.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/codex-gate.test.sh
+      - run: bash scripts/codex-gate.sh run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
