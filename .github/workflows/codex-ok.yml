@@ -1,6 +1,8 @@
 name: Codex gate
+# pull_request_target runs this workflow and scripts/codex-gate.sh from the base branch, so a PR
+# cannot change the gate it is judged by. Never check out or run the PR head in this workflow.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
@@ -17,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
+      # Default ref for pull_request_target is the base branch: trusted code only.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
