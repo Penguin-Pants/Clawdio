@@ -1,18 +1,18 @@
 name: CI
 
 on:
-  # Docs-only changes skip CI: no job reads Markdown or docs/.
+  # Docs-only changes skip the build jobs (see the changes job): no job reads Markdown or docs/.
+  # ci-ok is the required check.
   push:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
+    branches: [main]
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,7 +21,48 @@ env:
     libayatana-appindicator3-dev librsvg2-dev libasound2-dev libdbus-1-dev
 
 jobs:
+  # Decides whether code changed. Docs-only changes skip the build jobs; ci-ok still reports.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = pull_request ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > files.txt
+          elif [ -n "${BEFORE:-}" ] && [ "${BEFORE}" != 0000000000000000000000000000000000000000 ] \
+            && gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename' > files.txt \
+            && [ "$(wc -l < files.txt)" -lt 300 ]; then
+            :
+          else
+            echo '<ALL>' > files.txt
+          fi
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import pathlib
+          files = [l for l in pathlib.Path("files.txt").read_text().splitlines() if l]
+          def is_code(f):
+              return not (f.endswith(".md") or f.startswith("docs/"))
+          code = "<ALL>" in files or any(is_code(f) for f in files)
+          print(f"code={str(code).lower()}")
+          PY
+          echo "Changed files: $(wc -l < files.txt)"; cat "$GITHUB_OUTPUT"
+
   frontend:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -42,6 +83,8 @@ jobs:
           retention-days: 7
 
   rust:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +104,8 @@ jobs:
         run: test -z "$(git status --porcelain -- src/lib/ipc/bindings)"
 
   tauri-build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -81,6 +126,8 @@ jobs:
 
   # P18.4: licenses on the allow-list, and the committed license files match the inventories.
   licenses:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
@@ -107,3 +154,16 @@ jobs:
         run: cargo about generate --workspace about.hbs -o THIRD_PARTY_LICENSES_RUST.html && git diff --exit-code THIRD_PARTY_LICENSES_RUST.html
       - run: node scripts/frontend-licenses.mjs --check
       - run: node scripts/notice.mjs --check
+
+  # The only required check from this workflow. Skipped jobs count as passed.
+  ci-ok:
+    if: always()
+    needs: [changes, frontend, rust, tauri-build, licenses]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "Job results: ${{ join(needs.*.result, ', ') }}"
+          [ "$FAILED" = false ]
